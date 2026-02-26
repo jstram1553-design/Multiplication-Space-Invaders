@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-Strike: Space Invaders AI</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #050510;
+            color: #fff;
+            font-family: 'Orbitron', sans-serif;
+            overflow: hidden;
+            height: 100vh;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: none;
+        }
+        .arcade-font {
+            font-family: 'Press+Start+2P', cursive;
+        }
+        #game-stage {
+            width: 100%;
+            max-width: 600px;
+            height: 80vh;
+            position: relative;
+            background: linear-gradient(to bottom, #050510 0%, #0a0a20 100%);
+            border: 4px solid #00f2ff;
+            box-shadow: 0 0 20px rgba(0, 242, 255, 0.3);
+            overflow: hidden;
+        }
+        .ship {
+            position: absolute;
+            bottom: 20px;
+            width: 40px;
+            height: 40px;
+            transition: left 0.1s ease-out;
+            z-index: 50;
+        }
+        .invader {
+            position: absolute;
+            width: 60px;
+            height: 60px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: top 0.05s linear;
+        }
+        .bullet {
+            position: absolute;
+            width: 4px;
+            height: 15px;
+            background: #ff00ea;
+            box-shadow: 0 0 8px #ff00ea;
+            border-radius: 2px;
+        }
+        .neon-text-pink { text-shadow: 0 0 10px #ff00ea; color: #ff00ea; }
+        .neon-text-cyan { text-shadow: 0 0 10px #00f2ff; color: #00f2ff; }
+        .neon-text-gold { text-shadow: 0 0 10px #ffd700; color: #ffd700; }
+        
+        .stars {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            background: transparent url('https://i.imgur.com/8MIn99p.png') repeat;
+            animation: move-stars 20s linear infinite;
+            opacity: 0.3;
+        }
+        @keyframes move-stars {
+            from { background-position: 0 0; }
+            to { background-position: 0 1000px; }
+        }
+        .shake { animation: shake 0.2s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-2px, 0, 0); }
+            20%, 80% { transform: translate3d(4px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-6px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+        .ai-loading {
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-stage" class="relative">
+    <div class="stars"></div>
+    
+    <!-- HUD -->
+    <div class="absolute top-0 left-0 w-full p-4 flex justify-between z-50 arcade-font text-[10px]">
+        <div>SCORE: <span id="score" class="neon-text-cyan">0000</span></div>
+        <div id="math-problem" class="text-lg neon-text-pink bg-black/50 px-3 py-1 rounded border border-pink-500">? x ?</div>
+        <div class="flex flex-col items-end">
+            <div>BEST: <span id="high-score" class="neon-text-cyan">0000</span></div>
+            <button id="ai-hint-btn" onclick="getAIAdvice()" class="mt-2 text-[8px] border border-gold-500 text-yellow-400 p-1 rounded hover:bg-yellow-400/20 transition-all hidden">✨ MISSION INTEL</button>
+        </div>
+    </div>
+
+    <!-- UI Screens -->
+    <div id="ui-overlay" class="absolute inset-0 flex items-center justify-center z-[100] bg-black/70">
+        <div id="start-screen" class="text-center">
+            <h1 class="arcade-font text-2xl mb-4 neon-text-cyan">MATH INVADERS</h1>
+            <p class="mb-8 text-gray-400 text-xs px-10 leading-relaxed">SHOOT THE CORRECT ANSWER.<br>✨ AI POWERED CHALLENGES AWAIT.<br>USE ARROW KEYS OR CLICK TO MOVE/FIRE.</p>
+            <button onclick="startGame()" class="arcade-font bg-pink-600 hover:bg-pink-500 text-white px-8 py-4 rounded-sm transition-all transform hover:scale-105">
+                START MISSION
+            </button>
+        </div>
+
+        <!-- AI Advice Modal -->
+        <div id="ai-modal" class="hidden fixed inset-0 flex items-center justify-center z-[110] bg-black/80 p-6">
+            <div class="bg-slate-900 border-2 border-yellow-500 p-6 max-w-md w-full rounded-lg text-center shadow-[0_0_30px_rgba(255,215,0,0.3)]">
+                <h3 class="arcade-font text-yellow-400 text-sm mb-4">✨ GEMINI INTEL</h3>
+                <div id="ai-content" class="text-xs leading-relaxed text-gray-200 mb-6 italic">Analyzing combat data...</div>
+                <button onclick="closeAIModal()" class="arcade-font text-[10px] bg-yellow-600 px-4 py-2 text-black">RETURN TO COCKPIT</button>
+            </div>
+        </div>
+
+        <div id="over-screen" class="text-center hidden">
+            <h2 class="arcade-font text-2xl mb-4 text-red-500">MISSION FAILED</h2>
+            <div class="arcade-font text-sm mb-6">FINAL SCORE: <span id="final-score" class="neon-text-cyan">0</span></div>
+            <button onclick="startGame()" class="arcade-font border border-cyan-500 text-cyan-500 px-6 py-3 hover:bg-cyan-500 hover:text-black transition-all">
+                REDEPLOY
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Elements Container -->
+    <div id="entities"></div>
+</div>
+
+<script>
+    // --- GEMINI API INTEGRATION ---
+    const apiKey = ""; // Provided by environment
+    const model = "gemini-2.5-flash-preview-09-2025";
+
+    async function callGemini(prompt, systemPrompt = "You are a space fighter command AI. Keep it short and cool.") {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+        const payload = {
+            contents: [{ parts: [{ text: prompt }] }],
+            systemInstruction: { parts: [{ text: systemPrompt }] }
+        };
+
+        for (let i = 0; i < 5; i++) {
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await response.json();
+                return data.candidates?.[0]?.content?.parts?.[0]?.text;
+            } catch (e) {
+                await new Promise(r => setTimeout(r, Math.pow(2, i) * 1000));
+            }
+        }
+        return "Tactical link lost. Connection error.";
+    }
+
+    // --- GAME LOGIC ---
+    const stage = document.getElementById('game-stage');
+    const entities = document.getElementById('entities');
+    const problemEl = document.getElementById('math-problem');
+    const scoreEl = document.getElementById('score');
+    const highScoreEl = document.getElementById('high-score');
+    const uiOverlay = document.getElementById('ui-overlay');
+    const startScreen = document.getElementById('start-screen');
+    const overScreen = document.getElementById('over-screen');
+    const aiHintBtn = document.getElementById('ai-hint-btn');
+    const aiModal = document.getElementById('ai-modal');
+    const aiContent = document.getElementById('ai-content');
+
+    let score = 0;
+    let highScore = localStorage.getItem('invaderMathBest') || 0;
+    let gameActive = false;
+    let shipX = 280;
+    let currentProblem = { a: 0, b: 0, answer: 0 };
+    let invaders = [];
+    let bullets = [];
+    let gameLoopReq;
+    let history = []; // Track problems solved
+
+    highScoreEl.innerText = String(highScore).padStart(4, '0');
+
+    const ship = document.createElement('div');
+    ship.className = 'ship';
+    ship.innerHTML = `<svg viewBox="0 0 40 40"><path d="M20 0L40 40L20 32L0 40L20 0Z" fill="#00f2ff" /></svg>`;
+    entities.appendChild(ship);
+
+    function startGame() {
+        score = 0;
+        history = [];
+        updateScore();
+        invaders.forEach(inv => inv.el.remove());
+        bullets.forEach(b => b.el.remove());
+        invaders = [];
+        bullets = [];
+        gameActive = true;
+        uiOverlay.classList.add('hidden');
+        startScreen.classList.add('hidden');
+        overScreen.classList.add('hidden');
+        aiHintBtn.classList.add('hidden');
+        nextProblem();
+        gameLoop();
+    }
+
+    function nextProblem() {
+        let range = 10 + Math.floor(score / 150);
+        currentProblem.a = Math.floor(Math.random() * range) + 2;
+        currentProblem.b = Math.floor(Math.random() * range) + 2;
+        currentProblem.answer = currentProblem.a * currentProblem.b;
+        problemEl.innerText = `${currentProblem.a} × ${currentProblem.b}`;
+        spawnInvaderWave();
+        
+        // Show AI Hint button every 200 points
+        if (score > 0 && score % 200 === 0) {
+            aiHintBtn.classList.remove('hidden');
+        }
+    }
+
+    async function getAIAdvice() {
+        const wasActive = gameActive;
+        gameActive = false;
+        aiModal.classList.remove('hidden');
+        aiContent.innerText = "✨ ANALYZING PILOT PERFORMANCE...";
+        aiContent.classList.add('ai-loading');
+
+        const prompt = `Pilot score: ${score}. Latest problems: ${JSON.stringify(history.slice(-5))}. 
+        Give a short, motivating space-commander style tip about multiplication based on this data. 1-2 sentences.`;
+        
+        const advice = await callGemini(prompt, "You are the ✨ Gemini Battle Commander. Use space terminology.");
+        
+        aiContent.classList.remove('ai-loading');
+        aiContent.innerText = advice;
+    }
+
+    function closeAIModal() {
+        aiModal.classList.add('hidden');
+        aiHintBtn.classList.add('hidden');
+        gameActive = true;
+        gameLoop();
+    }
+
+    function spawnInvaderWave() {
+        const laneCount = 3;
+        const correctLane = Math.floor(Math.random() * laneCount);
+        for (let i = 0; i < laneCount; i++) {
+            const isCorrect = (i === correctLane);
+            let value = isCorrect ? currentProblem.answer : currentProblem.answer + (Math.floor(Math.random() * 5) + 1) * (Math.random() > 0.5 ? 1 : -1);
+            if (value < 1 || value === currentProblem.answer && !isCorrect) value += 2;
+
+            const invEl = document.createElement('div');
+            invEl.className = 'invader';
+            invEl.innerHTML = `
+                <svg width="40" height="30" viewBox="0 0 40 30" fill="#ff00ea"><path d="M10 0H30V5H35V10H40V20H35V25H30V30H25V25H15V30H10V25H5V20H0V10H5V5H10V0Z"/></svg>
+                <span class="arcade-font text-[12px] mt-1 neon-text-pink">${value}</span>
+            `;
+            const xPos = (stage.offsetWidth / laneCount) * i + (stage.offsetWidth / laneCount / 2) - 30;
+            invEl.style.left = xPos + 'px';
+            invEl.style.top = '-60px';
+            entities.appendChild(invEl);
+            invaders.push({ el: invEl, x: xPos, y: -60, value: value, isCorrect: isCorrect });
+        }
+    }
+
+    function fireBullet() {
+        if (!gameActive) return;
+        const bEl = document.createElement('div');
+        bEl.className = 'bullet';
+        const x = shipX + 18, y = stage.offsetHeight - 60;
+        bEl.style.left = x + 'px'; bEl.style.top = y + 'px';
+        entities.appendChild(bEl);
+        bullets.push({ el: bEl, x: x, y: y });
+    }
+
+    function updateScore() { scoreEl.innerText = String(score).padStart(4, '0'); }
+
+    function gameOver() {
+        gameActive = false;
+        cancelAnimationFrame(gameLoopReq);
+        if (score > highScore) {
+            highScore = score;
+            localStorage.setItem('invaderMathBest', highScore);
+            highScoreEl.innerText = String(highScore).padStart(4, '0');
+        }
+        uiOverlay.classList.remove('hidden');
+        overScreen.classList.remove('hidden');
+        document.getElementById('final-score').innerText = score;
+    }
+
+    // Controls
+    window.addEventListener('mousemove', (e) => {
+        if (!gameActive) return;
+        const rect = stage.getBoundingClientRect();
+        shipX = Math.max(0, Math.min(stage.offsetWidth - 40, e.clientX - rect.left - 20));
+        ship.style.left = shipX + 'px';
+    });
+    window.addEventListener('mousedown', fireBullet);
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft') shipX = Math.max(0, shipX - 25);
+        if (e.key === 'ArrowRight') shipX = Math.min(stage.offsetWidth - 40, shipX + 25);
+        if (e.key === ' ') fireBullet();
+        ship.style.left = shipX + 'px';
+    });
+
+    function gameLoop() {
+        if (!gameActive) return;
+        const speed = 1.0 + (score / 400);
+        for (let i = invaders.length - 1; i >= 0; i--) {
+            const inv = invaders[i];
+            inv.y += speed;
+            inv.el.style.top = inv.y + 'px';
+            if (inv.y > stage.offsetHeight - 80) {
+                if (inv.isCorrect) { gameOver(); return; }
+                inv.el.remove(); invaders.splice(i, 1);
+            }
+        }
+        if (invaders.length === 0) nextProblem();
+
+        for (let i = bullets.length - 1; i >= 0; i--) {
+            const b = bullets[i];
+            b.y -= 10;
+            b.el.style.top = b.y + 'px';
+            if (b.y < 0) { b.el.remove(); bullets.splice(i, 1); continue; }
+            for (let j = invaders.length - 1; j >= 0; j--) {
+                const inv = invaders[j];
+                if (b.x > inv.x && b.x < inv.x + 60 && b.y > inv.y && b.y < inv.y + 60) {
+                    if (inv.isCorrect) {
+                        score += 50;
+                        history.push(`${currentProblem.a}x${currentProblem.b}=ok`);
+                        updateScore();
+                        invaders.forEach(v => v.el.remove());
+                        invaders = [];
+                    } else {
+                        stage.classList.add('shake');
+                        setTimeout(() => stage.classList.remove('shake'), 200);
+                        score = Math.max(0, score - 25);
+                        history.push(`${currentProblem.a}x${currentProblem.b}=fail`);
+                        updateScore();
+                        inv.el.remove(); invaders.splice(j, 1);
+                    }
+                    b.el.remove(); bullets.splice(i, 1);
+                    break;
+                }
+            }
+        }
+        gameLoopReq = requestAnimationFrame(gameLoop);
+    }
+</script>
+
+</body>
+</html>
